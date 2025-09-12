@@ -1,0 +1,81 @@
+# bin/rotate
+#!/usr/bin/env bash
+# macos-display-rotator
+# 外部ディスプレイ回転用CLI。角度だけ渡した場合は --external とみなす。
+# 例: rotate 90 → 外部を90度回転
+
+set -euo pipefail
+err(){ echo "ERROR: $*" >&2; exit 1; }
+
+target_type=""
+target_val=""
+degree=""
+
+# 引数処理
+maybe_degree="${1:-}"
+case "$maybe_degree" in
+  0|90|180|270) target_type="--external"; degree="$maybe_degree"; shift || true ;;
+esac
+
+while [[ $# -gt 0 ]]; do
+  case "${1:-}" in
+    --contextual|--serial|--persistent|--external|--builtin)
+      target_type="$1"; shift
+      if [[ "$target_type" =~ --(external|builtin) ]]; then :; else target_val="${1:-}"; shift || true; fi
+      ;;
+    0|90|180|270) degree="$1"; shift ;;
+    *) err "unknown arg: $1" ;;
+  esac
+done
+
+[[ -n "$degree" ]] || err "角度(0/90/180/270)を指定してください。例: rotate 90"
+[[ -n "$target_type" ]] || target_type="--external"
+
+LIST="$(displayplacer list 2>/dev/null || true)"
+[[ -n "$LIST" ]] || err "displayplacer list 取得失敗。displayplacer が入っているか確認してください。"
+
+# 画面ブロック抽出
+blocks=(); ctx=""; per=""; ser=""; typ=""
+while IFS= read -r line; do
+  case "$line" in
+    "Persistent screen id:"*) [[ -n "$ctx$per$ser$typ" ]] && blocks+=("$ctx|$per|$ser|$typ"); ctx=""; per=""; ser=""; typ=""; per="${line#Persistent screen id: }" ;;
+    "Contextual screen id:"*) ctx="${line#Contextual screen id: }" ;;
+    "Serial screen id:"*)     ser="${line#Serial screen id: }" ;;
+    "Type:"*)                 typ="${line#Type: }" ;;
+  esac
+done <<<"$LIST"
+[[ -n "$ctx$per$ser$typ" ]] && blocks+=("$ctx|$per|$ser|$typ")
+
+pick_ctx() {
+  case "$target_type" in
+    --contextual) echo "$target_val" ;;
+    --serial)     for b in "${blocks[@]}"; do IFS='|' read -r c p s t <<<"$b"; [[ "$s" == "$target_val" ]] && { echo "$c"; return; }; done; err "serial '$target_val' 不在" ;;
+    --persistent) for b in "${blocks[@]}"; do IFS='|' read -r c p s t <<<"$b"; [[ "$p" == "$target_val" ]] && { echo "$c"; return; }; done; err "persistent '$target_val' 不在" ;;
+    --external)   for b in "${blocks[@]}"; do IFS='|' read -r c p s t <<<"$b"; [[ "$t" != "MacBook built in screen" ]] && { echo "$c"; return; }; done; err "外部ディスプレイ不在" ;;
+    --builtin)    for b in "${blocks[@]}"; do IFS='|' read -r c p s t <<<"$b"; [[ "$t" == "MacBook built in screen" ]] && { echo "$c"; return; }; done; err "内蔵ディスプレイ不在" ;;
+  esac
+}
+CTX_ID="$(pick_ctx)"
+
+persist_id=""; serial_id=""
+for b in "${blocks[@]}"; do IFS='|' read -r c p s t <<<"$b"; if [[ "$c" == "$CTX_ID" ]]; then persist_id="$p"; serial_id="$s"; break; fi; done
+
+ARR_CMD="$(awk '/^displayplacer /{flag=1} flag{print}' <<<"$LIST")"
+[[ -n "$ARR_CMD" ]] || err "現在の並びコマンドが見つかりませんでした。"
+
+target_clause=""
+for needle in "id:${persist_id}" "id:${CTX_ID}" "id:${serial_id}"; do
+  [[ -n "$needle" ]] || continue
+  hit="$(grep -oE "\"${needle}[^\"]*\"" <<<"$ARR_CMD" || true)"
+  [[ -n "$hit" ]] && { target_clause="$hit"; break; }
+done
+[[ -n "$target_clause" ]] || err "対象ディスプレイ設定句が見つかりません（ctx:${CTX_ID}, per:${persist_id}, ser:${serial_id}）。"
+
+if grep -q 'degree:' <<<"$target_clause"; then
+  new_clause="$(sed -E 's/degree:[0-9]+/degree:'"$degree"'/g' <<<"$target_clause")"
+else
+  new_clause="${target_clause%\"} degree:${degree}\""
+fi
+
+final_cmd="${ARR_CMD//$target_clause/$new_clause}"
+eval "$final_cmd"
