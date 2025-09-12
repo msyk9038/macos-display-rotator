@@ -38,7 +38,7 @@ rotate --builtin 90   # 内蔵ディスプレイを縦（機種によっては�
 
 ## Alfred Workflow のインストール
 
-1. [最新のReleaseページ](https://github.com/kichinosukey/macos-display-rotator/releases/latest) から
+1. [Download Workflow](./alfred/Rotate%20Display.alfredworkflow)から
    `Rotate Display.alfredworkflow` をダウンロード
 2. ダブルクリックして Alfred にインポート
 3. `rot 90` のように入力して実行できます
