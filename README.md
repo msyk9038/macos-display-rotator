@@ -16,7 +16,7 @@ macOS で **外部ディスプレイをコマンド/Alfred から即回転** で
 
 ```bash
 brew install displayplacer
-git clone https://github.com/<yourname>/macos-display-rotator.git
+git clone https://github.com/kichinosukey/macos-display-rotator.git
 cd macos-display-rotator
 chmod +x bin/disp-rotate
 sudo ln -s "$PWD/bin/disp-rotate" /usr/local/bin/disp-rotate
